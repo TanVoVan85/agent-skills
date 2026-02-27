@@ -1,0 +1,78 @@
+includes
+{
+  #include "../lib/Common/can_settings.can"
+  #include "../lib/Flash/can_flash.can"
+}
+
+variables
+{
+  byte gDummySeed[4] = {0x12, 0x34, 0x56, 0x78};
+}
+
+on start
+{
+  gUDS_DefaultAddressingMode = 0; // physical by default
+  flash_startSequence();
+}
+
+on message 0x7E8
+{
+  byte frame[8];
+  byte resp[4096];
+  int i;
+  int state;
+  int len;
+  int result;
+
+  for (i = 0; i < 8; i++)
+  {
+    frame[i] = this.byte(i);
+  }
+
+  state = canTP_processRxFrame(frame);
+  if (state != CANTP_STATE_COMPLETE)
+  {
+    return;
+  }
+
+  len = canTP_getResponse(resp, elcount(resp));
+  if (len <= 0)
+  {
+    return;
+  }
+
+  result = uds_processResponse(resp, len);
+
+  if (gFlash_State == FLASH_STATE_SESSION)
+  {
+    flash_onSessionResponse(result);
+  }
+  else if (gFlash_State == FLASH_STATE_SECURITY_SEED)
+  {
+    flash_onSecuritySeedResponse(result, gDummySeed, elcount(gDummySeed));
+  }
+  else if (gFlash_State == FLASH_STATE_SECURITY_KEY)
+  {
+    flash_onSecurityKeyResponse(result);
+  }
+  else if (gFlash_State == FLASH_STATE_ERASE)
+  {
+    flash_onEraseResponse(result);
+  }
+  else if (gFlash_State == FLASH_STATE_REQUEST_DOWNLOAD)
+  {
+    flash_onRequestDownloadResponse(result);
+  }
+  else if (gFlash_State == FLASH_STATE_TRANSFER_EXIT)
+  {
+    flash_onTransferExitResponse(result);
+  }
+  else if (gFlash_State == FLASH_STATE_CHECK_MEMORY)
+  {
+    flash_onCheckMemoryResponse(result);
+  }
+  else if (gFlash_State == FLASH_STATE_ECU_RESET)
+  {
+    flash_onEcuResetResponse(result);
+  }
+}

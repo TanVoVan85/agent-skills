@@ -1,0 +1,37 @@
+includes
+{
+  #include "../lib/Common/can_settings.can"
+  #include "../lib/UDS/uds_diag.can"
+}
+
+on start
+{
+  gUDS_DefaultAddressingMode = 0; // default physical
+  uds_startTesterPresent(2000);
+  uds_sessionControl(0x03);
+}
+
+on message 0x7E8
+{
+  byte frame[8];
+  byte resp[4096];
+  int i;
+  int state;
+  int len;
+
+  for (i = 0; i < 8; i++)
+  {
+    frame[i] = this.byte(i);
+  }
+
+  state = canTP_processRxFrame(frame);
+  if (state == CANTP_STATE_COMPLETE)
+  {
+    len = canTP_getResponse(resp, elcount(resp));
+    if (len > 0)
+    {
+      uds_processResponse(resp, len);
+      write("UDS response processed, result=0x%X", gUDS_LastResult);
+    }
+  }
+}

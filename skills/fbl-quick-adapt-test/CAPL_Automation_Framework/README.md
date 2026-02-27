@@ -147,13 +147,17 @@ uds_processResponse(respData, respLen);
 // Checks for 0x7F negative response, decodes NRC, updates gUDS_ResponseReceived
 ```
 
-### Key global variables
+### Key global variables (UDS addressing)
+
+These are defined and configured in `lib/Common/can_settings.can`:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `gUDS_TxId` | `0x7E0` | Request CAN ID |
-| `gUDS_RxId` | `0x7E8` | Response CAN ID |
+| `gUDS_TxIdPhysical` | `0x7E0` | Physical request CAN ID (tester → ECU) |
+| `gUDS_TxIdFunctional` | `0x7DF` | Functional request CAN ID (tester → all ECUs) |
+| `gUDS_RxId` | `0x7E8` | Response CAN ID (ECU → tester) |
 | `gUDS_Channel` | `1` | CAN channel |
+| `gUDS_DefaultAddressingMode` | `0` | 0 = physical (default), 1 = functional, 2 = both defined, test code decides |
 | `gUDS_ResponseReceived` | `0` | Set to `1` when response is ready |
 | `gUDS_LastResult` | `RESULT_OK` | Last operation result code |
 
@@ -165,10 +169,12 @@ Drives a complete ECU flash sequence through a state machine.
 
 ### Configuration
 
+Flash configuration is also centralized in `lib/Common/can_settings.can`:
+
 ```capl
 gFlash_MemoryAddress = 0x08000000;  // Target start address
-gFlash_MemorySize    = 0x00040000;  // Image size in bytes
-gFlash_BlockSize     = 0x200;       // Bytes per Transfer Data block
+gFlash_MemorySize    = 0x00040000;  // Image size in bytes (may be updated when S19/HEX is loaded)
+gFlash_BlockSize     = 0;           // 0 = auto; block size calculated from S19/HEX/BIN loader
 gFlash_SecurityLevel = 0x03;        // Security access level
 ```
 

@@ -1,0 +1,125 @@
+variables
+{
+  const int LOG_DEBUG = 0;
+  const int LOG_INFO  = 1;
+  const int LOG_WARN  = 2;
+  const int LOG_ERROR = 3;
+
+  const int RESULT_OK              = 0x00;
+  const int RESULT_TIMEOUT         = 0x01;
+  const int RESULT_NEGATIVE_RESP   = 0x02;
+  const int RESULT_INVALID_PARAM   = 0x03;
+  const int RESULT_BUFFER_OVERFLOW = 0x04;
+  const int RESULT_SEQUENCE_ERROR  = 0x05;
+  const int RESULT_CHECKSUM_ERROR  = 0x06;
+
+  int gLogLevel = LOG_INFO;
+}
+
+void _logPrefix(int level, char outPrefix[], int outLen)
+{
+  if (level == LOG_DEBUG) snprintf(outPrefix, outLen, "[DBG]");
+  else if (level == LOG_INFO) snprintf(outPrefix, outLen, "[INF]");
+  else if (level == LOG_WARN) snprintf(outPrefix, outLen, "[WRN]");
+  else snprintf(outPrefix, outLen, "[ERR]");
+}
+
+void logMessage(int level, char module[], char message[])
+{
+  char prefix[8];
+  char line[512];
+
+  if (level < gLogLevel)
+  {
+    return;
+  }
+
+  _logPrefix(level, prefix, elcount(prefix));
+  snprintf(line, elcount(line), "%s[%s] %s", prefix, module, message);
+  write("%s", line);
+}
+
+void logMessageWithCode(int level, char module[], char message[], int code)
+{
+  char line[512];
+  snprintf(line, elcount(line), "%s (code=0x%X)", message, code);
+  logMessage(level, module, line);
+}
+
+int validateBufferLength(int available, int required, char ctx[])
+{
+  if (required > available)
+  {
+    logMessageWithCode(LOG_ERROR, "COMMON", ctx, RESULT_BUFFER_OVERFLOW);
+    return RESULT_BUFFER_OVERFLOW;
+  }
+  return RESULT_OK;
+}
+
+int isNegativeResponse(byte value)
+{
+  return (value == 0x7F);
+}
+
+int isPositiveResponse(byte respSid, byte reqSid)
+{
+  return (respSid == (reqSid | 0x40));
+}
+
+void bytesToHexString(byte data[], int len, char outStr[], int outLen)
+{
+  int i;
+  int used;
+
+  if (outLen <= 0)
+  {
+    return;
+  }
+
+  outStr[0] = 0;
+  used = 0;
+
+  for (i = 0; i < len; i++)
+  {
+    if (used >= (outLen - 4))
+    {
+      break;
+    }
+
+    used += snprintf_off(outStr, outLen, used, "%02X", data[i]);
+    if (i < (len - 1))
+    {
+      used += snprintf_off(outStr, outLen, used, " ");
+    }
+  }
+}
+
+int calculateChecksum(byte data[], int length)
+{
+  int i;
+  int checksum;
+
+  checksum = 0;
+  for (i = 0; i < length; i++)
+  {
+    checksum = checksum ^ data[i];
+  }
+  return checksum;
+}
+
+void nrcToString(byte nrc, char outStr[], int outLen)
+{
+  if (nrc == 0x10) snprintf(outStr, outLen, "General Reject");
+  else if (nrc == 0x11) snprintf(outStr, outLen, "Service Not Supported");
+  else if (nrc == 0x12) snprintf(outStr, outLen, "Sub-function Not Supported");
+  else if (nrc == 0x13) snprintf(outStr, outLen, "Incorrect Message Length/Format");
+  else if (nrc == 0x22) snprintf(outStr, outLen, "Conditions Not Correct");
+  else if (nrc == 0x24) snprintf(outStr, outLen, "Request Sequence Error");
+  else if (nrc == 0x31) snprintf(outStr, outLen, "Request Out Of Range");
+  else if (nrc == 0x33) snprintf(outStr, outLen, "Security Access Denied");
+  else if (nrc == 0x35) snprintf(outStr, outLen, "Invalid Key");
+  else if (nrc == 0x36) snprintf(outStr, outLen, "Exceeded Number Of Attempts");
+  else if (nrc == 0x37) snprintf(outStr, outLen, "Required Time Delay Not Expired");
+  else if (nrc == 0x78) snprintf(outStr, outLen, "Response Pending");
+  else snprintf(outStr, outLen, "Unknown NRC 0x%02X", nrc);
+}

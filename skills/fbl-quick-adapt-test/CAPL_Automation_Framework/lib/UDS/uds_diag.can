@@ -1,0 +1,204 @@
+includes
+{
+  #include "../Common/utils.can"
+  #include "../Common/can_settings.can"
+  #include "../CANTP/can_tp.can"
+}
+
+variables
+{
+  int gUDS_ResponseReceived = 0;
+  int gUDS_LastResult = RESULT_OK;
+  int gUDS_LastNrc = 0;
+
+  msTimer gUDS_TesterPresentTimer;
+  int gUDS_TesterPresentPeriodMs = 0;
+}
+
+int uds_sendRawByTxId(long txId, byte payload[], int len)
+{
+  gUDS_ResponseReceived = 0;
+  gUDS_LastResult = canTP_sendRequest(txId, gUDS_RxId, payload, len, gUDS_Channel);
+  return gUDS_LastResult;
+}
+
+int uds_sendRaw(byte payload[], int len)
+{
+  long txId;
+
+  txId = uds_getDefaultTxId();
+  return uds_sendRawByTxId(txId, payload, len);
+}
+
+int uds_sessionControl(byte subFunc)
+{
+  byte req[2];
+  req[0] = 0x10;
+  req[1] = subFunc;
+  return uds_sendRaw(req, 2);
+}
+
+int uds_ecuReset(byte resetType)
+{
+  byte req[2];
+  req[0] = 0x11;
+  req[1] = resetType;
+  return uds_sendRaw(req, 2);
+}
+
+int uds_clearDTC(dword groupOfDTC)
+{
+  byte req[4];
+  req[0] = 0x14;
+  req[1] = (byte)((groupOfDTC >> 16) & 0xFF);
+  req[2] = (byte)((groupOfDTC >> 8) & 0xFF);
+  req[3] = (byte)(groupOfDTC & 0xFF);
+  return uds_sendRaw(req, 4);
+}
+
+int uds_readDTCByStatusMask(byte mask)
+{
+  byte req[3];
+  req[0] = 0x19;
+  req[1] = 0x02;
+  req[2] = mask;
+  return uds_sendRaw(req, 3);
+}
+
+int uds_readDataByIdentifier(word did)
+{
+  byte req[3];
+  req[0] = 0x22;
+  req[1] = (byte)((did >> 8) & 0xFF);
+  req[2] = (byte)(did & 0xFF);
+  return uds_sendRaw(req, 3);
+}
+
+int uds_securityAccessRequestSeed(byte level)
+{
+  byte req[2];
+  req[0] = 0x27;
+  req[1] = level;
+  return uds_sendRaw(req, 2);
+}
+
+int uds_securityAccessSendKey(byte level, byte key[], int len)
+{
+  byte req[512];
+  int i;
+
+  if (len < 0 || len > 510)
+  {
+    return RESULT_INVALID_PARAM;
+  }
+
+  req[0] = 0x27;
+  req[1] = level;
+  for (i = 0; i < len; i++)
+  {
+    req[i + 2] = key[i];
+  }
+
+  return uds_sendRaw(req, len + 2);
+}
+
+int uds_writeDataByIdentifier(word did, byte data[], int len)
+{
+  byte req[512];
+  int i;
+
+  if (len < 0 || len > 509)
+  {
+    return RESULT_INVALID_PARAM;
+  }
+
+  req[0] = 0x2E;
+  req[1] = (byte)((did >> 8) & 0xFF);
+  req[2] = (byte)(did & 0xFF);
+
+  for (i = 0; i < len; i++)
+  {
+    req[i + 3] = data[i];
+  }
+
+  return uds_sendRaw(req, len + 3);
+}
+
+int uds_routineControl(byte sub, word id, byte params[], int len)
+{
+  byte req[512];
+  int i;
+
+  if (len < 0 || len > 508)
+  {
+    return RESULT_INVALID_PARAM;
+  }
+
+  req[0] = 0x31;
+  req[1] = sub;
+  req[2] = (byte)((id >> 8) & 0xFF);
+  req[3] = (byte)(id & 0xFF);
+
+  for (i = 0; i < len; i++)
+  {
+    req[i + 4] = params[i];
+  }
+
+  return uds_sendRaw(req, len + 4);
+}
+
+int uds_testerPresent(byte suppress)
+{
+  byte req[2];
+  req[0] = 0x3E;
+  req[1] = suppress;
+  return uds_sendRaw(req, 2);
+}
+
+void uds_startTesterPresent(int periodMs)
+{
+  gUDS_TesterPresentPeriodMs = periodMs;
+
+  if (periodMs <= 0)
+  {
+    cancelTimer(gUDS_TesterPresentTimer);
+    return;
+  }
+
+  setTimer(gUDS_TesterPresentTimer, periodMs);
+}
+
+on timer gUDS_TesterPresentTimer
+{
+  uds_testerPresent(0x00);
+
+  if (gUDS_TesterPresentPeriodMs > 0)
+  {
+    setTimer(gUDS_TesterPresentTimer, gUDS_TesterPresentPeriodMs);
+  }
+}
+
+int uds_processResponse(byte respData[], int respLen)
+{
+  char nrcText[128];
+
+  if (respLen < 1)
+  {
+    gUDS_LastResult = RESULT_INVALID_PARAM;
+    return gUDS_LastResult;
+  }
+
+  gUDS_ResponseReceived = 1;
+
+  if (isNegativeResponse(respData[0]) && respLen >= 3)
+  {
+    gUDS_LastNrc = respData[2];
+    nrcToString((byte)gUDS_LastNrc, nrcText, elcount(nrcText));
+    logMessage(LOG_WARN, "UDS", nrcText);
+    gUDS_LastResult = RESULT_NEGATIVE_RESP;
+    return gUDS_LastResult;
+  }
+
+  gUDS_LastResult = RESULT_OK;
+  return gUDS_LastResult;
+}

@@ -1,0 +1,228 @@
+includes
+{
+  #include "../Common/utils.can"
+  #include "../Common/can_settings.can"
+  #include "../UDS/uds_diag.can"
+}
+
+variables
+{
+  const int FLASH_STATE_IDLE             = 0x00;
+  const int FLASH_STATE_SESSION          = 0x01;
+  const int FLASH_STATE_SECURITY_SEED    = 0x02;
+  const int FLASH_STATE_SECURITY_KEY     = 0x03;
+  const int FLASH_STATE_ERASE            = 0x04;
+  const int FLASH_STATE_REQUEST_DOWNLOAD = 0x05;
+  const int FLASH_STATE_TRANSFER_DATA    = 0x06;
+  const int FLASH_STATE_TRANSFER_EXIT    = 0x07;
+  const int FLASH_STATE_CHECK_MEMORY     = 0x08;
+  const int FLASH_STATE_ECU_RESET        = 0x09;
+  const int FLASH_STATE_COMPLETE         = 0x0A;
+  const int FLASH_STATE_ERROR            = 0xFF;
+
+  int gFlash_State = FLASH_STATE_IDLE;
+  long gFlash_CurrentAddress = 0;
+  long gFlash_BytesTransferred = 0;
+  byte gFlash_BlockSequenceCounter = 1;
+}
+
+int flash_computeKey(byte seed[], int seedLen, byte key[])
+{
+  int i;
+  for (i = 0; i < seedLen; i++)
+  {
+    key[i] = seed[i] ^ 0xAA;
+  }
+  return seedLen;
+}
+
+void flash_startSequence()
+{
+  gFlash_State = FLASH_STATE_SESSION;
+  gFlash_CurrentAddress = gFlash_MemoryAddress;
+  gFlash_BytesTransferred = 0;
+  gFlash_BlockSequenceCounter = 1;
+
+  uds_sessionControl(0x02);
+  logMessage(LOG_INFO, "FLASH", "Flash sequence started");
+}
+
+int flash_sendEraseRequest()
+{
+  byte params[4];
+  params[0] = 0xFF;
+  params[1] = 0x00;
+  params[2] = 0x00;
+  params[3] = 0x00;
+  return uds_routineControl(0x01, 0xFF00, params, 4);
+}
+
+int flash_sendRequestDownload()
+{
+  byte req[11];
+
+  req[0] = 0x34;
+  req[1] = 0x00;
+  req[2] = 0x44;
+  req[3] = (byte)((gFlash_MemoryAddress >> 24) & 0xFF);
+  req[4] = (byte)((gFlash_MemoryAddress >> 16) & 0xFF);
+  req[5] = (byte)((gFlash_MemoryAddress >> 8) & 0xFF);
+  req[6] = (byte)(gFlash_MemoryAddress & 0xFF);
+  req[7] = (byte)((gFlash_MemorySize >> 24) & 0xFF);
+  req[8] = (byte)((gFlash_MemorySize >> 16) & 0xFF);
+  req[9] = (byte)((gFlash_MemorySize >> 8) & 0xFF);
+  req[10] = (byte)(gFlash_MemorySize & 0xFF);
+
+  return uds_sendRaw(req, 11);
+}
+
+int flash_sendTransferData(byte blockData[], int blockLen)
+{
+  byte req[1024];
+  int i;
+
+  if (blockLen <= 0 || blockLen > 1022)
+  {
+    return RESULT_INVALID_PARAM;
+  }
+
+  req[0] = 0x36;
+  req[1] = gFlash_BlockSequenceCounter;
+  for (i = 0; i < blockLen; i++)
+  {
+    req[i + 2] = blockData[i];
+  }
+
+  gFlash_BlockSequenceCounter++;
+  gFlash_BytesTransferred += blockLen;
+
+  return uds_sendRaw(req, blockLen + 2);
+}
+
+int flash_sendTransferExit()
+{
+  byte req[1];
+  req[0] = 0x37;
+  return uds_sendRaw(req, 1);
+}
+
+int flash_sendCheckMemory()
+{
+  byte params[1];
+  params[0] = 0x00;
+  return uds_routineControl(0x01, 0xFF01, params, 1);
+}
+
+void flash_onSessionResponse(int result)
+{
+  if (result != RESULT_OK)
+  {
+    gFlash_State = FLASH_STATE_ERROR;
+    return;
+  }
+
+  gFlash_State = FLASH_STATE_SECURITY_SEED;
+  uds_securityAccessRequestSeed((byte)gFlash_SecurityLevel);
+}
+
+void flash_onSecuritySeedResponse(int result, byte seed[], int seedLen)
+{
+  byte key[64];
+  int keyLen;
+
+  if (result != RESULT_OK)
+  {
+    gFlash_State = FLASH_STATE_ERROR;
+    return;
+  }
+
+  keyLen = flash_computeKey(seed, seedLen, key);
+  gFlash_State = FLASH_STATE_SECURITY_KEY;
+  uds_securityAccessSendKey((byte)(gFlash_SecurityLevel + 1), key, keyLen);
+}
+
+void flash_onSecurityKeyResponse(int result)
+{
+  if (result != RESULT_OK)
+  {
+    gFlash_State = FLASH_STATE_ERROR;
+    return;
+  }
+
+  gFlash_State = FLASH_STATE_ERASE;
+  flash_sendEraseRequest();
+}
+
+void flash_onEraseResponse(int result)
+{
+  if (result != RESULT_OK)
+  {
+    gFlash_State = FLASH_STATE_ERROR;
+    return;
+  }
+
+  gFlash_State = FLASH_STATE_REQUEST_DOWNLOAD;
+  flash_sendRequestDownload();
+}
+
+void flash_onRequestDownloadResponse(int result)
+{
+  if (result != RESULT_OK)
+  {
+    gFlash_State = FLASH_STATE_ERROR;
+    return;
+  }
+
+  gFlash_State = FLASH_STATE_TRANSFER_DATA;
+}
+
+void flash_onTransferDataResponse(int result)
+{
+  if (result != RESULT_OK)
+  {
+    gFlash_State = FLASH_STATE_ERROR;
+    return;
+  }
+
+  if (gFlash_BytesTransferred >= gFlash_MemorySize)
+  {
+    gFlash_State = FLASH_STATE_TRANSFER_EXIT;
+    flash_sendTransferExit();
+  }
+}
+
+void flash_onTransferExitResponse(int result)
+{
+  if (result != RESULT_OK)
+  {
+    gFlash_State = FLASH_STATE_ERROR;
+    return;
+  }
+
+  gFlash_State = FLASH_STATE_CHECK_MEMORY;
+  flash_sendCheckMemory();
+}
+
+void flash_onCheckMemoryResponse(int result)
+{
+  if (result != RESULT_OK)
+  {
+    gFlash_State = FLASH_STATE_ERROR;
+    return;
+  }
+
+  gFlash_State = FLASH_STATE_ECU_RESET;
+  uds_ecuReset(0x01);
+}
+
+void flash_onEcuResetResponse(int result)
+{
+  if (result != RESULT_OK)
+  {
+    gFlash_State = FLASH_STATE_ERROR;
+    return;
+  }
+
+  gFlash_State = FLASH_STATE_COMPLETE;
+  logMessage(LOG_INFO, "FLASH", "Flash sequence complete");
+}

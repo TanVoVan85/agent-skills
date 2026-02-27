@@ -1,0 +1,33 @@
+includes
+{
+  #include "../lib/Common/can_settings.can"
+  #include "../lib/CANTP/can_tp.can"
+}
+
+variables
+{
+  byte gReqData[8] = {0x22, 0xF1, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00};
+}
+
+on start
+{
+  canTP_sendRequest(gUDS_TxIdPhysical, gUDS_RxId, gReqData, 3, gUDS_Channel);
+}
+
+on message 0x7E8
+{
+  byte frame[8];
+  int i;
+  int state;
+
+  for (i = 0; i < 8; i++)
+  {
+    frame[i] = this.byte(i);
+  }
+
+  state = canTP_processRxFrame(frame);
+  if (state == CANTP_STATE_COMPLETE)
+  {
+    write("CAN TP response complete");
+  }
+}
