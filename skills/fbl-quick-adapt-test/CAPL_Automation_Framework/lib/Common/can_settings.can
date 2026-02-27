@@ -1,0 +1,67 @@
+// CAN & Flash global settings for CAPL Automation Framework
+//
+// Edit this file per ECU/project. It is intended to be the
+// single place where users configure:
+//  - Physical & functional CAN IDs
+//  - UDS channel
+//  - Flash memory layout & security level
+
+// ==========================
+// CAN / UDS addressing
+// ==========================
+
+// Physical request ID (tester -> single ECU)
+// Example: 0x7E0 for powertrain ECU
+long gUDS_TxIdPhysical = 0x7E0;
+
+// Functional request ID (tester -> all ECUs listening to functional address)
+// Example: 0x7DF for functional diagnostics
+long gUDS_TxIdFunctional = 0x7DF;
+
+// Default response ID (ECU -> tester)
+// Example: 0x7E8 for powertrain ECU
+long gUDS_RxId = 0x7E8;
+
+// CAN channel number used by the framework (as configured in CANoe)
+int gUDS_Channel = 1;
+
+// Select which TX ID is used by default for UDS requests:
+//  0 = always use physical ID (gUDS_TxIdPhysical)
+//  1 = always use functional ID (gUDS_TxIdFunctional)
+//  2 = let higher-level test code decide per request (both available)
+int gUDS_DefaultAddressingMode = 0;
+
+// Helper to get the default request CAN ID based on mode.
+// Library or user test code can call this instead of directly
+// using gUDS_TxIdPhysical / gUDS_TxIdFunctional.
+long uds_getDefaultTxId()
+{
+  switch (gUDS_DefaultAddressingMode)
+  {
+    case 1:  return gUDS_TxIdFunctional;
+    case 0:
+    default: return gUDS_TxIdPhysical;
+  }
+}
+
+// ==========================
+// Flash global settings
+// ==========================
+
+// Flash memory base address in ECU
+long gFlash_MemoryAddress = 0x08000000;
+
+// Total image size in bytes (updated automatically from S19/HEX/BIN loader
+// if your integration provides that logic; this value is the initial default)
+long gFlash_MemorySize = 0x00040000;  // 256 kB example
+
+// Transfer Data block size in bytes.
+//  - Set to 0 to indicate "auto"; the flashing integration is expected to
+//    compute the optimal block size when the S‑record / HEX / BIN file is
+//    loaded (for example, based on record alignment and ECU configuration).
+//  - If your project does not support auto detection, you may still enter a
+//    fixed value here.
+long gFlash_BlockSize = 0;            // 0 = auto; calculated when file is loaded
+
+// UDS security access level used for flashing
+int gFlash_SecurityLevel = 0x03;
